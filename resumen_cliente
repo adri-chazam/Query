@@ -1,0 +1,58 @@
+WITH p AS (
+  SELECT
+    niu_cliente,
+    periodo,
+    CAST(numero_referencia AS STRING) AS numero_referencia,
+    tipo_producto,
+    COALESCE(
+      SAFE_CAST(fecha_apertura AS DATE),
+      SAFE.PARSE_DATE('%d/%m/%Y', fecha_apertura)
+    ) AS fecha_apertura_d
+  FROM datalakecam-produccion.res_sv_mig_sv_banca_personas.TABLA_PRODUCTOS_MES
+  WHERE periodo BETWEEN '2023-07-31'
+                    AND LAST_DAY(DATE_SUB(CURRENT_DATE('America/El_Salvador'), INTERVAL 1 MONTH))
+),
+
+prod_mes AS (
+  SELECT
+    p.niu_cliente,
+    DATE_DIFF(p.periodo, c.periodo, MONTH)                                        AS mes_rel,
+    LOGICAL_OR(p.numero_referencia = CAST(c.numero_de_cuenta AS STRING))          AS prestamo_vigente,
+    COUNT(DISTINCT IF(p.numero_referencia != CAST(c.numero_de_cuenta AS STRING), p.numero_referencia, NULL)) AS n_productos,
+    COUNT(DISTINCT p.tipo_producto)                                               AS ivc,
+    COUNT(DISTINCT IF(p.fecha_apertura_d > c.fecha_apertura, p.numero_referencia, NULL))                    AS n_prod_post
+  FROM p
+  JOIN sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026 c
+    ON p.niu_cliente = c.niu_cliente
+  WHERE DATE_DIFF(p.periodo, c.periodo, MONTH) IN (-1, 3, 6, 12)
+  GROUP BY p.niu_cliente, mes_rel
+),
+
+col AS (
+  SELECT
+    niu_cliente,
+    DATE_DIFF(LAST_DAY(DATE_SUB(CURRENT_DATE('America/El_Salvador'), INTERVAL 1 MONTH)), periodo, MONTH) AS meses_obs
+  FROM sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026
+)
+
+SELECT
+  col.niu_cliente,
+  col.meses_obs,
+  COALESCE(MAX(IF(pm.mes_rel = -1, pm.n_productos, NULL)), 0) AS prod_m1,
+  COALESCE(MAX(IF(pm.mes_rel = -1, pm.ivc, NULL)), 0)         AS ivc_m1,
+  IF(col.meses_obs >= 3,  COALESCE(MAX(IF(pm.mes_rel = 3,  pm.n_productos, NULL)), 0), NULL) AS prod_m3,
+  IF(col.meses_obs >= 3,  COALESCE(MAX(IF(pm.mes_rel = 3,  pm.ivc, NULL)), 0), NULL)         AS ivc_m3,
+  IF(col.meses_obs >= 3,  IF(COALESCE(MAX(IF(pm.mes_rel = 3,  pm.n_prod_post, NULL)), 0) > 0, 1, 0), NULL) AS vc_m3,
+  IF(col.meses_obs >= 3,  IF(LOGICAL_OR(pm.mes_rel = 3  AND pm.prestamo_vigente), 1, 0), NULL)            AS vig_m3,
+  IF(col.meses_obs >= 6,  COALESCE(MAX(IF(pm.mes_rel = 6,  pm.n_productos, NULL)), 0), NULL) AS prod_m6,
+  IF(col.meses_obs >= 6,  COALESCE(MAX(IF(pm.mes_rel = 6,  pm.ivc, NULL)), 0), NULL)         AS ivc_m6,
+  IF(col.meses_obs >= 6,  IF(COALESCE(MAX(IF(pm.mes_rel = 6,  pm.n_prod_post, NULL)), 0) > 0, 1, 0), NULL) AS vc_m6,
+  IF(col.meses_obs >= 6,  IF(LOGICAL_OR(pm.mes_rel = 6  AND pm.prestamo_vigente), 1, 0), NULL)            AS vig_m6,
+  IF(col.meses_obs >= 12, COALESCE(MAX(IF(pm.mes_rel = 12, pm.n_productos, NULL)), 0), NULL) AS prod_m12,
+  IF(col.meses_obs >= 12, COALESCE(MAX(IF(pm.mes_rel = 12, pm.ivc, NULL)), 0), NULL)         AS ivc_m12,
+  IF(col.meses_obs >= 12, IF(COALESCE(MAX(IF(pm.mes_rel = 12, pm.n_prod_post, NULL)), 0) > 0, 1, 0), NULL) AS vc_m12,
+  IF(col.meses_obs >= 12, IF(LOGICAL_OR(pm.mes_rel = 12 AND pm.prestamo_vigente), 1, 0), NULL)            AS vig_m12
+FROM col
+LEFT JOIN prod_mes pm
+  ON col.niu_cliente = pm.niu_cliente
+GROUP BY col.niu_cliente, col.meses_obs
