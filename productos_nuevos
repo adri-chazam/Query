@@ -1,0 +1,42 @@
+WITH col AS (
+  SELECT
+    niu_cliente,
+    fecha_apertura AS fecha_colocacion
+  FROM sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026
+),
+
+p AS (
+  SELECT
+    niu_cliente,
+    periodo,
+    CAST(numero_referencia AS STRING) AS numero_referencia,
+    tipo_producto,
+    tipo_subproducto1,
+    tipo_subproducto2,
+    saldo_principal,
+    COALESCE(
+      SAFE_CAST(fecha_apertura AS DATE),
+      SAFE.PARSE_DATE('%d/%m/%Y', fecha_apertura)
+    ) AS fecha_apertura_d
+  FROM datalakecam-produccion.res_sv_mig_sv_banca_personas.TABLA_PRODUCTOS_MES
+  WHERE periodo BETWEEN '2024-01-31'
+                    AND LAST_DAY(DATE_SUB(CURRENT_DATE('America/El_Salvador'), INTERVAL 1 MONTH))
+)
+
+SELECT
+  p.niu_cliente,
+  p.numero_referencia,
+  p.tipo_producto,
+  p.tipo_subproducto1,
+  p.tipo_subproducto2,
+  p.fecha_apertura_d,
+  DATE_DIFF(p.fecha_apertura_d, col.fecha_colocacion, MONTH) AS mes_apertura_rel,
+  p.periodo                                                  AS ultimo_periodo,
+  p.saldo_principal                                          AS saldo_ultimo,
+  p.periodo = LAST_DAY(DATE_SUB(CURRENT_DATE('America/El_Salvador'), INTERVAL 1 MONTH)) AS vigente_hoy
+FROM p
+JOIN col
+  ON p.niu_cliente = col.niu_cliente
+WHERE p.fecha_apertura_d > col.fecha_colocacion
+  AND p.fecha_apertura_d <= DATE_ADD(col.fecha_colocacion, INTERVAL 12 MONTH)
+QUALIFY ROW_NUMBER() OVER (PARTITION BY p.niu_cliente, p.numero_referencia ORDER BY p.periodo DESC) = 1
