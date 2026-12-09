@@ -1,0 +1,43 @@
+DECLARE per_min DATE DEFAULT '2023-07-31';  -- 6 meses antes de la 1ª colocación
+DECLARE per_max DATE DEFAULT LAST_DAY(DATE_SUB(CURRENT_DATE('America/El_Salvador'), INTERVAL 1 MONTH));
+
+CREATE TEMP TABLE prod_mes AS
+WITH p AS (
+  SELECT
+    p.niu,
+    p.periodo,
+    p.id_producto,
+    p.fecha_apertura,
+    p.saldo,
+    p.ivc,
+    c.fecha_desembolso,
+    DATE_DIFF(p.periodo, LAST_DAY(c.fecha_desembolso), MONTH) AS mes_rel,
+    p.id_producto = c.id_prestamo AS es_prestamo_estudio,
+    CASE
+      WHEN p.tipo_producto IN ('AHORRO','CORRIENTE','DPF') THEN 'PASIVO'
+      WHEN p.tipo_producto IN ('TARJETA')                  THEN 'TARJETA'
+      WHEN p.tipo_producto IN ('PRESTAMO','HIPOTECA')      THEN 'PRESTAMO'
+      WHEN p.tipo_producto IN ('SEGURO')                   THEN 'SEGURO'
+      ELSE 'OTRO'
+    END AS cat
+  FROM `proyecto.dataset.productos` p
+  JOIN `proyecto.dataset.colocaciones` c USING (niu)
+  WHERE p.periodo BETWEEN per_min AND per_max
+    AND DATE_DIFF(p.periodo, LAST_DAY(c.fecha_desembolso), MONTH) BETWEEN -6 AND 12
+)
+SELECT
+  niu,
+  periodo,
+  ANY_VALUE(mes_rel)                                                      AS mes_rel,
+  LOGICAL_OR(es_prestamo_estudio)                                         AS prestamo_vigente,
+  COUNT(DISTINCT IF(NOT es_prestamo_estudio, id_producto, NULL))          AS n_productos,
+  COUNT(DISTINCT IF(cat = 'PASIVO', id_producto, NULL))                   AS n_pasivos,
+  COUNT(DISTINCT IF(cat = 'TARJETA', id_producto, NULL))                  AS n_tarjetas,
+  COUNT(DISTINCT IF(cat = 'PRESTAMO' AND NOT es_prestamo_estudio, id_producto, NULL)) AS n_prestamos_otros,
+  COUNT(DISTINCT IF(cat = 'SEGURO', id_producto, NULL))                   AS n_seguros,
+  SUM(IF(cat = 'PASIVO', saldo, 0))                                       AS saldo_pasivos,
+  COUNT(DISTINCT IF(fecha_apertura > fecha_desembolso AND NOT es_prestamo_estudio, id_producto, NULL)) AS n_prod_post,
+  COUNT(DISTINCT IF(LAST_DAY(fecha_apertura) = periodo AND NOT es_prestamo_estudio, id_producto, NULL)) AS n_aperturas_mes,
+  MAX(ivc)                                                                AS ivc
+FROM p
+GROUP BY niu, periodo;
