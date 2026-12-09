@@ -13,7 +13,7 @@ WITH p AS (
       SAFE_CAST(fecha_apertura AS DATE),
       SAFE.PARSE_DATE('%d/%m/%Y', fecha_apertura)
     ) AS fecha_apertura_d
-  FROM `proyecto.dataset.productos`
+  FROM datalakecam-produccion.res_sv_mig_sv_banca_personas.TABLA_PRODUCTOS_MES
   WHERE periodo BETWEEN per_min AND per_max
 )
 SELECT
@@ -24,7 +24,7 @@ SELECT
   COUNT(DISTINCT p.tipo_producto)                                               AS ivc,
   COUNT(DISTINCT IF(p.fecha_apertura_d > c.fecha_apertura, p.numero_referencia, NULL))                    AS n_prod_post
 FROM p
-JOIN `proyecto.dataset.colocaciones` c
+JOIN sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026 c
   ON p.niu_cliente = c.niu_cliente
 WHERE DATE_DIFF(p.periodo, c.periodo, MONTH) BETWEEN -6 AND 12
 GROUP BY p.niu_cliente, mes_rel;
@@ -33,9 +33,9 @@ GROUP BY p.niu_cliente, mes_rel;
 WITH cal AS (
   SELECT
     c.niu_cliente,
-    c.GRUPO AS grupo,
+    IF(c.COD_CAMPANIA IN ('C2CA','CCXC'),'CAMPANA','BAU') AS grupo,
     m AS mes_rel
-  FROM `proyecto.dataset.colocaciones` c,
+  FROM sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026 c,
   UNNEST(GENERATE_ARRAY(-6, 12)) AS m
   WHERE LAST_DAY(DATE_ADD(c.periodo, INTERVAL m MONTH)) <= per_max
 )
