@@ -3,18 +3,30 @@ DECLARE per_max DATE DEFAULT LAST_DAY(DATE_SUB(CURRENT_DATE('America/El_Salvador
 
 -- PASO 1: base por cliente y mes
 CREATE TEMP TABLE prod_mes AS
+WITH p AS (
+  SELECT
+    niu_cliente,
+    periodo,
+    CAST(numero_referencia AS STRING) AS numero_referencia,
+    tipo_producto,
+    COALESCE(
+      SAFE_CAST(fecha_apertura AS DATE),
+      SAFE.PARSE_DATE('%d/%m/%Y', fecha_apertura)
+    ) AS fecha_apertura_d
+  FROM `proyecto.dataset.productos`
+  WHERE periodo BETWEEN per_min AND per_max
+)
 SELECT
   p.niu_cliente,
-  DATE_DIFF(p.periodo, c.periodo, MONTH)                                     AS mes_rel,
-  LOGICAL_OR(p.numero_de_cuenta = c.numero_de_cuenta)                        AS prestamo_vigente,
-  COUNT(DISTINCT IF(p.numero_de_cuenta != c.numero_de_cuenta, p.numero_de_cuenta, NULL)) AS n_productos,
-  COUNT(DISTINCT p.tipo_producto)                                            AS ivc,
-  COUNT(DISTINCT IF(p.fecha_apertura > c.fecha_apertura, p.numero_de_cuenta, NULL))      AS n_prod_post
-FROM `proyecto.dataset.productos` p
+  DATE_DIFF(p.periodo, c.periodo, MONTH)                                        AS mes_rel,
+  LOGICAL_OR(p.numero_referencia = CAST(c.numero_de_cuenta AS STRING))          AS prestamo_vigente,
+  COUNT(DISTINCT IF(p.numero_referencia != CAST(c.numero_de_cuenta AS STRING), p.numero_referencia, NULL)) AS n_productos,
+  COUNT(DISTINCT p.tipo_producto)                                               AS ivc,
+  COUNT(DISTINCT IF(p.fecha_apertura_d > c.fecha_apertura, p.numero_referencia, NULL))                    AS n_prod_post
+FROM p
 JOIN `proyecto.dataset.colocaciones` c
   ON p.niu_cliente = c.niu_cliente
-WHERE p.periodo BETWEEN per_min AND per_max
-  AND DATE_DIFF(p.periodo, c.periodo, MONTH) BETWEEN -6 AND 12
+WHERE DATE_DIFF(p.periodo, c.periodo, MONTH) BETWEEN -6 AND 12
 GROUP BY p.niu_cliente, mes_rel;
 
 -- PASO 2: análisis campaña vs BAU por mes relativo
