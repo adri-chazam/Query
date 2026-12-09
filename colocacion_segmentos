@@ -1,0 +1,6 @@
+select a.*, b.fecha_creacion,grupo_edad,grupo_salario,flag_activo_flywheel,
+flag_principal_flywheel, tipo_principalidad_flywheel,earning_power,segmento_estrategico,
+clasificacion_estrategica
+   from sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026 a
+left join sbx-cam-sv-banca-personas.ds_1.tabla_segmentos_mes b 
+on a.niu_cliente= TO_BASE64(SHA256(nro_identificacion))
