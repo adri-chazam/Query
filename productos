@@ -22,4 +22,33 @@ prod_mes AS (
     COUNT(DISTINCT p.tipo_producto)                                               AS ivc,
     COUNT(DISTINCT IF(p.fecha_apertura_d > c.fecha_apertura, p.numero_referencia, NULL))                    AS n_prod_post
   FROM p
-  JOIN sbx-cam-sv-banca-personas.d
+  JOIN sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026 c
+    ON p.niu_cliente = c.niu_cliente
+  WHERE DATE_DIFF(p.periodo, c.periodo, MONTH) BETWEEN -6 AND 12
+  GROUP BY p.niu_cliente, mes_rel
+),
+
+cal AS (
+  SELECT
+    c.niu_cliente,
+    IF(c.COD_CAMPANIA IN ('C2CA','CCXC'),'CAMPANA','BAU') AS grupo,
+    m AS mes_rel
+  FROM sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026 c,
+  UNNEST(GENERATE_ARRAY(-6, 12)) AS m
+  WHERE LAST_DAY(DATE_ADD(c.periodo, INTERVAL m MONTH))
+        <= LAST_DAY(DATE_SUB(CURRENT_DATE('America/El_Salvador'), INTERVAL 1 MONTH))
+)
+
+SELECT
+  cal.grupo,
+  cal.mes_rel,
+  COUNT(*)                                                       AS clientes,
+  ROUND(AVG(COALESCE(p.n_productos, 0)), 2)                      AS prom_productos,
+  ROUND(AVG(COALESCE(p.ivc, 0)), 2)                              AS prom_ivc,
+  ROUND(AVG(IF(COALESCE(p.n_prod_post, 0) > 0, 1, 0)), 3)        AS pct_con_venta_cruzada,
+  ROUND(AVG(IF(COALESCE(p.prestamo_vigente, FALSE), 1, 0)), 3)   AS pct_prestamo_vigente
+FROM cal
+LEFT JOIN prod_mes p
+  ON cal.niu_cliente = p.niu_cliente
+ AND cal.mes_rel = p.mes_rel
+GROUP BY cal.grupo, cal.mes_rel
