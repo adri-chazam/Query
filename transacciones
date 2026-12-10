@@ -1,32 +1,47 @@
- WITH resumen_txn as (
-    SELECT 
-        A.periodo,
-        A.nro_identificacion,
-        A.tipo_movimiento,
-        A.nombre_canal,
-        A.nombre_banco_des,
-        A.flujo_tx,
-        A.fuente,
-        SUM(A.monto_transaccion) AS monto,
-        COUNT(*) AS txn
-    FROM datalakecam-produccion.res_sv_mig_sv_banca_personas.DIM_TRANSACCIONES_SQL_transacciones_total_mes_est A
-    -- Reemplazo de fechas estáticas por las calculadas en VARIABLES
-    WHERE A.periodo BETWEEN '2024-11-30' and '2026-11-30'
-    GROUP BY 1, 2, 3, 4, 5, 6, 7 
+WITH col AS (
+  SELECT
+    niu_cliente,
+    CAST(numero_de_cuenta AS STRING) AS numero_de_cuenta,
+    periodo AS periodo_col
+  FROM sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026
+  WHERE periodo >= '2024-12-31'
+),
+
+meses AS (
+  SELECT
+    col.niu_cliente,
+    col.numero_de_cuenta,
+    m AS mes_rel,
+    LAST_DAY(DATE_ADD(col.periodo_col, INTERVAL m MONTH)) AS periodo
+  FROM col,
+  UNNEST([-1, 3, 6, 12]) AS m
+  WHERE LAST_DAY(DATE_ADD(col.periodo_col, INTERVAL m MONTH)) <= '2026-11-30'
+),
+
+txn AS (
+  SELECT
+    A.periodo,
+    A.nro_identificacion,
+    A.tipo_movimiento,
+    A.nombre_canal,
+    A.flujo_tx,
+    A.fuente,
+    SUM(A.monto_transaccion) AS monto,
+    COUNT(*)                 AS txn
+  FROM datalakecam-produccion.res_sv_mig_sv_banca_personas.DIM_TRANSACCIONES_SQL_transacciones_total_mes_est A
+  WHERE A.periodo BETWEEN '2024-11-30' AND '2026-11-30'
+    AND A.nro_identificacion IN (SELECT niu_cliente FROM col)
+  GROUP BY 1, 2, 3, 4, 5, 6
 )
 
-    SELECT 
-        A.*, 
-        B.Tipo, 
-        B.Cliente_Pivot
-    FROM resumen_txn A
-    LEFT JOIN ds_1.PERFIL_VISTA_catalogo_mover_dinero_sync B
-        ON A.flujo_tx = B.flujo_tx 
-        AND A.fuente = B.fuente 
-        AND A.nombre_canal = B.nombre_canal 
-        AND A.tipo_movimiento = B.tipo_movimiento
-    -- Filtramos anticipadamente para optimizar el escaneo antes de la agregación final
-    WHERE B.Cliente_Pivot <> 'NETO' 
-      AND B.Tipo NOT IN ('DEVOLUCION','INTERES','REINTEGROS',
-                         'COMISION','REVERSA','OTROS','DPF')--'DESEMBOLSOS',)
-
+SELECT
+  m.numero_de_cuenta,
+  m.mes_rel,
+  t.flujo_tx,
+  B.Tipo,
+  t.nombre_canal,
+  SUM(t.txn)   AS txn,
+  SUM(t.monto) AS monto
+FROM txn t
+JOIN meses m
+  ON t.nro_identificacion = m.niu_cliente
