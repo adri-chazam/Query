@@ -13,28 +13,39 @@ WITH p AS (
                     AND LAST_DAY(DATE_SUB(CURRENT_DATE('America/El_Salvador'), INTERVAL 1 MONTH))
 ),
 
+col AS (
+  SELECT
+    niu_cliente,
+    CAST(numero_de_cuenta AS STRING) AS numero_de_cuenta,
+    periodo,
+    fecha_apertura,
+    IF(COD_CAMPANIA IN ('C2CA','CCXC'), 'CAMPANA', 'BAU') AS grupo
+  FROM sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026
+  WHERE COD_CAMPANIA IN ('C2CA','CCXC')
+     OR TIPO_SUBPRODUCTO IN ('COSF','PTFO')
+),
+
 prod_mes AS (
   SELECT
-    p.niu_cliente,
-    DATE_DIFF(p.periodo, c.periodo, MONTH)                                        AS mes_rel,
-    LOGICAL_OR(p.numero_referencia = CAST(c.numero_de_cuenta AS STRING))          AS prestamo_vigente,
-    COUNT(DISTINCT IF(p.numero_referencia != CAST(c.numero_de_cuenta AS STRING), p.numero_referencia, NULL)) AS n_productos,
-    COUNT(DISTINCT p.tipo_producto)                                               AS ivc,
-    COUNT(DISTINCT IF(p.fecha_apertura_d > c.fecha_apertura, p.numero_referencia, NULL))                    AS n_prod_post
+    c.numero_de_cuenta,
+    DATE_DIFF(p.periodo, c.periodo, MONTH)                                   AS mes_rel,
+    LOGICAL_OR(p.numero_referencia = c.numero_de_cuenta)                     AS prestamo_vigente,
+    COUNT(DISTINCT IF(p.numero_referencia != c.numero_de_cuenta, p.numero_referencia, NULL)) AS n_productos,
+    COUNT(DISTINCT p.tipo_producto)                                          AS ivc,
+    COUNT(DISTINCT IF(p.fecha_apertura_d > c.fecha_apertura, p.numero_referencia, NULL))     AS n_prod_post
   FROM p
-  JOIN sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026 c
+  JOIN col c
     ON p.niu_cliente = c.niu_cliente
   WHERE DATE_DIFF(p.periodo, c.periodo, MONTH) BETWEEN -6 AND 12
-  AND TIPO_SUBPRODUCTO IN ('COSF','PTFO')
-  GROUP BY p.niu_cliente, mes_rel
+  GROUP BY c.numero_de_cuenta, mes_rel
 ),
 
 cal AS (
   SELECT
-    c.niu_cliente,
-    IF(c.COD_CAMPANIA IN ('C2CA','CCXC'),'CAMPANA','BAU') AS grupo,
+    c.numero_de_cuenta,
+    c.grupo,
     m AS mes_rel
-  FROM sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026 c,
+  FROM col c,
   UNNEST(GENERATE_ARRAY(-6, 12)) AS m
   WHERE LAST_DAY(DATE_ADD(c.periodo, INTERVAL m MONTH))
         <= LAST_DAY(DATE_SUB(CURRENT_DATE('America/El_Salvador'), INTERVAL 1 MONTH))
@@ -43,13 +54,13 @@ cal AS (
 SELECT
   cal.grupo,
   cal.mes_rel,
-  COUNT(*)                                                       AS clientes,
+  COUNT(*)                                                       AS prestamos,
   ROUND(AVG(COALESCE(p.n_productos, 0)), 2)                      AS prom_productos,
   ROUND(AVG(COALESCE(p.ivc, 0)), 2)                              AS prom_ivc,
   ROUND(AVG(IF(COALESCE(p.n_prod_post, 0) > 0, 1, 0)), 3)        AS pct_con_venta_cruzada,
   ROUND(AVG(IF(COALESCE(p.prestamo_vigente, FALSE), 1, 0)), 3)   AS pct_prestamo_vigente
 FROM cal
 LEFT JOIN prod_mes p
-  ON cal.niu_cliente = p.niu_cliente
+  ON cal.numero_de_cuenta = p.numero_de_cuenta
  AND cal.mes_rel = p.mes_rel
 GROUP BY cal.grupo, cal.mes_rel
