@@ -1,0 +1,51 @@
+WITH p AS (
+  SELECT
+    niu_cliente,
+    periodo,
+    tipo_subproducto1,
+    saldo_libros
+  FROM datalakecam-produccion.res_sv_mig_sv_banca_personas.TABLA_PRODUCTOS_MES
+  WHERE periodo BETWEEN '2023-12-31'
+                    AND LAST_DAY(DATE_SUB(CURRENT_DATE('America/El_Salvador'), INTERVAL 1 MONTH))
+    AND tipo_producto = 'Pasivo'
+    AND tipo_subproducto1 IN ('Vista', 'Deposito a Plazo')
+),
+
+col AS (
+  SELECT
+    niu_cliente,
+    CAST(numero_de_cuenta AS STRING) AS numero_de_cuenta,
+    periodo AS periodo_col,
+    DATE_DIFF(LAST_DAY(DATE_SUB(CURRENT_DATE('America/El_Salvador'), INTERVAL 1 MONTH)), periodo, MONTH) AS meses_obs
+  FROM sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026
+),
+
+pas_mes AS (
+  SELECT
+    col.numero_de_cuenta,
+    DATE_DIFF(p.periodo, col.periodo_col, MONTH)                         AS mes_rel,
+    SUM(IF(p.tipo_subproducto1 = 'Vista', p.saldo_libros, 0))            AS saldo_vista,
+    SUM(IF(p.tipo_subproducto1 = 'Deposito a Plazo', p.saldo_libros, 0)) AS saldo_dpf
+  FROM p
+  JOIN col
+    ON p.niu_cliente = col.niu_cliente
+  WHERE DATE_DIFF(p.periodo, col.periodo_col, MONTH) IN (-1, 3, 6, 12)
+  GROUP BY col.numero_de_cuenta, mes_rel
+)
+
+SELECT
+  col.niu_cliente,
+  col.numero_de_cuenta,
+  col.meses_obs,
+  COALESCE(MAX(IF(pm.mes_rel = -1, pm.saldo_vista, NULL)), 0) AS vista_m1,
+  COALESCE(MAX(IF(pm.mes_rel = -1, pm.saldo_dpf, NULL)), 0)   AS dpf_m1,
+  IF(col.meses_obs >= 3,  COALESCE(MAX(IF(pm.mes_rel = 3,  pm.saldo_vista, NULL)), 0), NULL) AS vista_m3,
+  IF(col.meses_obs >= 3,  COALESCE(MAX(IF(pm.mes_rel = 3,  pm.saldo_dpf, NULL)), 0), NULL)   AS dpf_m3,
+  IF(col.meses_obs >= 6,  COALESCE(MAX(IF(pm.mes_rel = 6,  pm.saldo_vista, NULL)), 0), NULL) AS vista_m6,
+  IF(col.meses_obs >= 6,  COALESCE(MAX(IF(pm.mes_rel = 6,  pm.saldo_dpf, NULL)), 0), NULL)   AS dpf_m6,
+  IF(col.meses_obs >= 12, COALESCE(MAX(IF(pm.mes_rel = 12, pm.saldo_vista, NULL)), 0), NULL) AS vista_m12,
+  IF(col.meses_obs >= 12, COALESCE(MAX(IF(pm.mes_rel = 12, pm.saldo_dpf, NULL)), 0), NULL)   AS dpf_m12
+FROM col
+LEFT JOIN pas_mes pm
+  ON col.numero_de_cuenta = pm.numero_de_cuenta
+GROUP BY col.niu_cliente, col.numero_de_cuenta, col.meses_obs
