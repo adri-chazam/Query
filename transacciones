@@ -45,3 +45,13 @@ SELECT
 FROM txn t
 JOIN meses m
   ON t.nro_identificacion = m.niu_cliente
+ AND t.periodo = m.periodo
+JOIN ds_1.PERFIL_VISTA_catalogo_mover_dinero_sync B
+  ON t.flujo_tx = B.flujo_tx
+ AND t.fuente = B.fuente
+ AND t.nombre_canal = B.nombre_canal
+ AND t.tipo_movimiento = B.tipo_movimiento
+WHERE B.Cliente_Pivot <> 'NETO'
+  AND B.Tipo NOT IN ('DEVOLUCION','INTERES','REINTEGROS',
+                     'COMISION','REVERSA','OTROS','DPF','DESEMBOLSOS')
+GROUP BY 1, 2, 3, 4, 5
