@@ -15,7 +15,8 @@ seg AS (
     flag_activo_flywheel,
     flag_principal_flywheel,
     tipo_principalidad_flywheel,
-    segmento_estrategico
+    segmento_estrategico,
+    earning_power
   FROM sbx-cam-sv-banca-personas.ds_1.tabla_segmentos_mes
   WHERE periodo BETWEEN '2023-12-31'
                     AND LAST_DAY(DATE_SUB(CURRENT_DATE('America/El_Salvador'), INTERVAL 1 MONTH))
@@ -29,7 +30,8 @@ seg_mes AS (
     seg.flag_activo_flywheel,
     seg.flag_principal_flywheel,
     seg.tipo_principalidad_flywheel,
-    seg.segmento_estrategico
+    seg.segmento_estrategico,
+    seg.earning_power
   FROM seg
   JOIN col
     ON seg.niu_cliente = col.niu_cliente
@@ -46,24 +48,28 @@ SELECT
   MAX(IF(s.mes_rel = -1, s.flag_principal_flywheel, NULL))                       AS principal_m1,
   MAX(IF(s.mes_rel = -1, s.tipo_principalidad_flywheel, NULL))                   AS tipo_princ_m1,
   MAX(IF(s.mes_rel = -1, s.segmento_estrategico, NULL))                          AS segmento_m1,
+  MAX(IF(s.mes_rel = -1, s.earning_power, NULL))                                 AS ep_m1,
 
   IF(col.meses_obs >= 3, COALESCE(MAX(IF(s.mes_rel = 3, s.nomina, NULL)), 0), NULL) AS nomina_m3,
   MAX(IF(s.mes_rel = 3, s.flag_activo_flywheel, NULL))                           AS activo_m3,
   MAX(IF(s.mes_rel = 3, s.flag_principal_flywheel, NULL))                        AS principal_m3,
   MAX(IF(s.mes_rel = 3, s.tipo_principalidad_flywheel, NULL))                    AS tipo_princ_m3,
   MAX(IF(s.mes_rel = 3, s.segmento_estrategico, NULL))                           AS segmento_m3,
+  MAX(IF(s.mes_rel = 3, s.earning_power, NULL))                                  AS ep_m3,
 
   IF(col.meses_obs >= 6, COALESCE(MAX(IF(s.mes_rel = 6, s.nomina, NULL)), 0), NULL) AS nomina_m6,
   MAX(IF(s.mes_rel = 6, s.flag_activo_flywheel, NULL))                           AS activo_m6,
   MAX(IF(s.mes_rel = 6, s.flag_principal_flywheel, NULL))                        AS principal_m6,
   MAX(IF(s.mes_rel = 6, s.tipo_principalidad_flywheel, NULL))                    AS tipo_princ_m6,
   MAX(IF(s.mes_rel = 6, s.segmento_estrategico, NULL))                           AS segmento_m6,
+  MAX(IF(s.mes_rel = 6, s.earning_power, NULL))                                  AS ep_m6,
 
   IF(col.meses_obs >= 12, COALESCE(MAX(IF(s.mes_rel = 12, s.nomina, NULL)), 0), NULL) AS nomina_m12,
   MAX(IF(s.mes_rel = 12, s.flag_activo_flywheel, NULL))                          AS activo_m12,
   MAX(IF(s.mes_rel = 12, s.flag_principal_flywheel, NULL))                       AS principal_m12,
   MAX(IF(s.mes_rel = 12, s.tipo_principalidad_flywheel, NULL))                   AS tipo_princ_m12,
-  MAX(IF(s.mes_rel = 12, s.segmento_estrategico, NULL))                          AS segmento_m12
+  MAX(IF(s.mes_rel = 12, s.segmento_estrategico, NULL))                          AS segmento_m12,
+  MAX(IF(s.mes_rel = 12, s.earning_power, NULL))                                 AS ep_m12
 
 FROM col
 LEFT JOIN seg_mes s
