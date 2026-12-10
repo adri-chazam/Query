@@ -1,6 +1,7 @@
 WITH col AS (
   SELECT
     niu_cliente,
+    CAST(numero_de_cuenta AS STRING) AS numero_de_cuenta,
     fecha_apertura AS fecha_colocacion
   FROM sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026
 ),
@@ -24,6 +25,7 @@ p AS (
 )
 
 SELECT
+  col.numero_de_cuenta,
   p.niu_cliente,
   p.numero_referencia,
   p.tipo_producto,
@@ -39,4 +41,4 @@ JOIN col
   ON p.niu_cliente = col.niu_cliente
 WHERE p.fecha_apertura_d > col.fecha_colocacion
   AND p.fecha_apertura_d <= DATE_ADD(col.fecha_colocacion, INTERVAL 12 MONTH)
-QUALIFY ROW_NUMBER() OVER (PARTITION BY p.niu_cliente, p.numero_referencia ORDER BY p.periodo DESC) = 1
+QUALIFY ROW_NUMBER() OVER (PARTITION BY col.numero_de_cuenta, p.numero_referencia ORDER BY p.periodo DESC) = 1
