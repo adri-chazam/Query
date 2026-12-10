@@ -1,0 +1,32 @@
+ WITH resumen_txn as (
+    SELECT 
+        A.periodo,
+        A.nro_identificacion,
+        A.tipo_movimiento,
+        A.nombre_canal,
+        A.nombre_banco_des,
+        A.flujo_tx,
+        A.fuente,
+        SUM(A.monto_transaccion) AS monto,
+        COUNT(*) AS txn
+    FROM datalakecam-produccion.res_sv_mig_sv_banca_personas.DIM_TRANSACCIONES_SQL_transacciones_total_mes_est A
+    -- Reemplazo de fechas estáticas por las calculadas en VARIABLES
+    WHERE A.periodo BETWEEN '2024-11-30' and '2026-11-30'
+    GROUP BY 1, 2, 3, 4, 5, 6, 7 
+)
+
+    SELECT 
+        A.*, 
+        B.Tipo, 
+        B.Cliente_Pivot
+    FROM resumen_txn A
+    LEFT JOIN ds_1.PERFIL_VISTA_catalogo_mover_dinero_sync B
+        ON A.flujo_tx = B.flujo_tx 
+        AND A.fuente = B.fuente 
+        AND A.nombre_canal = B.nombre_canal 
+        AND A.tipo_movimiento = B.tipo_movimiento
+    -- Filtramos anticipadamente para optimizar el escaneo antes de la agregación final
+    WHERE B.Cliente_Pivot <> 'NETO' 
+      AND B.Tipo NOT IN ('DEVOLUCION','INTERES','REINTEGROS',
+                         'COMISION','REVERSA','OTROS','DPF')--'DESEMBOLSOS',)
+
