@@ -15,7 +15,7 @@ WITH p AS (
 
 prod_mes AS (
   SELECT
-    p.niu_cliente,
+    CAST(c.numero_de_cuenta AS STRING)                                            AS numero_de_cuenta,
     DATE_DIFF(p.periodo, c.periodo, MONTH)                                        AS mes_rel,
     LOGICAL_OR(p.numero_referencia = CAST(c.numero_de_cuenta AS STRING))          AS prestamo_vigente,
     COUNT(DISTINCT IF(p.numero_referencia != CAST(c.numero_de_cuenta AS STRING), p.numero_referencia, NULL)) AS n_productos,
@@ -25,18 +25,20 @@ prod_mes AS (
   JOIN sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026 c
     ON p.niu_cliente = c.niu_cliente
   WHERE DATE_DIFF(p.periodo, c.periodo, MONTH) IN (-1, 3, 6, 12)
-  GROUP BY p.niu_cliente, mes_rel
+  GROUP BY numero_de_cuenta, mes_rel
 ),
 
 col AS (
   SELECT
     niu_cliente,
+    CAST(numero_de_cuenta AS STRING) AS numero_de_cuenta,
     DATE_DIFF(LAST_DAY(DATE_SUB(CURRENT_DATE('America/El_Salvador'), INTERVAL 1 MONTH)), periodo, MONTH) AS meses_obs
   FROM sbx-cam-sv-banca-personas.ds_1.temp_colocacion_consumo_2024_2026
 )
 
 SELECT
   col.niu_cliente,
+  col.numero_de_cuenta,
   col.meses_obs,
   COALESCE(MAX(IF(pm.mes_rel = -1, pm.n_productos, NULL)), 0) AS prod_m1,
   COALESCE(MAX(IF(pm.mes_rel = -1, pm.ivc, NULL)), 0)         AS ivc_m1,
@@ -54,5 +56,5 @@ SELECT
   IF(col.meses_obs >= 12, IF(LOGICAL_OR(pm.mes_rel = 12 AND pm.prestamo_vigente), 1, 0), NULL)            AS vig_m12
 FROM col
 LEFT JOIN prod_mes pm
-  ON col.niu_cliente = pm.niu_cliente
-GROUP BY col.niu_cliente, col.meses_obs
+  ON col.numero_de_cuenta = pm.numero_de_cuenta
+GROUP BY col.niu_cliente, col.numero_de_cuenta, col.meses_obs
